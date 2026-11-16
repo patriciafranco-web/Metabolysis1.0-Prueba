@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request, redirect, url_for, Response, send_file, session, send_from_directory
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import text
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from functools import wraps
@@ -163,6 +164,7 @@ class MedicalRecord(db.Model):
     magnesium = db.Column(db.Float)
     phosphorus = db.Column(db.Float)
     chlorine = db.Column(db.Float)
+    platelets = db.Column(db.Float)
     
     ecografia_abdominal = db.Column(db.Text)
     ecografia_tiroidea = db.Column(db.Text)
@@ -217,6 +219,17 @@ class MedicalRecord(db.Model):
             return round((self.insulin * self.glucose) / 405, 2)
         return None
 
+    @property
+    def fib4(self):
+        import math
+        try:
+            if self.patient.age and self.got and self.gpt and self.platelets and self.platelets > 0 and self.gpt > 0:
+                resultado = (self.patient.age * self.got) / (self.platelets * math.sqrt(self.gpt))
+                return round(resultado, 2)
+        except:
+            pass
+        return None
+
 class PatientPhoto(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     patient_id = db.Column(db.Integer, db.ForeignKey('patient.id'), nullable=False)
@@ -251,6 +264,13 @@ def recalculate_deltas(patient_id):
 
 with app.app_context():
     db.create_all()
+
+    try:
+        db.session.execute(text('ALTER TABLE medical_record ADD COLUMN platelets FLOAT'))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
     admin_user = User.query.filter_by(username='admin').first()
     if not admin_user:
         hashed_pw = generate_password_hash('123', method='pbkdf2:sha256')
@@ -471,6 +491,7 @@ def new_record(patient_id):
             magnesium=parse_float(request.form.get('magnesium')),
             phosphorus=parse_float(request.form.get('phosphorus')),
             chlorine=parse_float(request.form.get('chlorine')),
+            platelets=parse_float(request.form.get('platelets')),
             ecografia_abdominal=request.form.get('ecografia_abdominal'),
             ecografia_tiroidea=request.form.get('ecografia_tiroidea'),
             otros_estudios=request.form.get('otros_estudios'),
@@ -556,6 +577,7 @@ def edit_record(id):
         record.magnesium = parse_float(request.form.get('magnesium'))
         record.phosphorus = parse_float(request.form.get('phosphorus'))
         record.chlorine = parse_float(request.form.get('chlorine'))
+        record.platelets = parse_float(request.form.get('platelets'))
         record.ecografia_abdominal = request.form.get('ecografia_abdominal')
         record.ecografia_tiroidea = request.form.get('ecografia_tiroidea')
         record.otros_estudios = request.form.get('otros_estudios')
@@ -633,8 +655,8 @@ def export_excel():
         'Músculo (kg)', 'Músculo Delta (kg)', 'Músculo (%)', 'Metabolismo Basal', 'Masa Grasa (kg)', '% Músculo', '% Músculo Esquelético', 'Masa Músculo Esquelético (kg)', '% Óseo', 'Masa Ósea (kg)', '% Proteína', 'Masa Proteica (kg)', '% Agua Corporal', 'Masa Agua Corporal (kg)', 'Peso Sin Grasa (kg)', 'Grasa Subcutánea (%)', 'Edad Metabólica', 'Cintura (cm)', 'Cintura Perdida (cm)', 'Glicemia', 'Insulina', 'HbA1c (%)', 
         'Triglicéridos', 'Col. Tot', 'HDL', 'LDL', 'VLDL', 'Ácido Úrico', 'GOT', 'GPT', 'FA', 'Bili Tot', 'Bili Dir', 
         'Bili Ind', 'Urea', 'Creatinina', 'TSH', 'T4', 'T3', 'Anti-TPO', 'Vit D', 'Vit B12', 'Calcio', 'Magnesio', 
-        'Fósforo', 'Cloro', 'Eco Abdominal', 'Eco Tiroidea', 'Otros Estudios', 'Indicaciones / Tratamiento', 'Medicación', 
-        'Próximo Control', 'HOMA-IR', 'Cintura/Altura', 'Conducta Médica'
+        'Fósforo', 'Cloro', 'Plaquetas', 'Eco Abdominal', 'Eco Tiroidea', 'Otros Estudios', 'Indicaciones / Tratamiento', 'Medicación', 
+        'Próximo Control', 'HOMA-IR', 'FIB-4', 'Cintura/Altura', 'Conducta Médica'
     ])
     patients = Patient.query.all()
     for p in patients:
@@ -647,12 +669,12 @@ def export_excel():
                     r.date, r.marca_balanza, r.pa, r.fc, r.height, r.weight, r.weight_lost, r.bmi, r.body_fat_kg, r.fat_lost, r.body_fat_pct, r.visceral_fat, r.muscle_mass_kg, r.muscle_delta, r.muscle_mass_pct,
                     r.basal_metabolism, r.masa_grasa_kg, r.porcentaje_musculo, r.porcentaje_musculo_esqueletico, r.masa_muscular_esqueletica, r.porcentaje_oseo, r.masa_osea, r.porcentaje_proteina, r.masa_proteica, r.porcentaje_agua_corporal, r.masa_agua_corporal, r.peso_sin_grasa, r.grasa_subcutanea_pct, r.edad_metabolica, r.waist, r.waist_lost, r.glucose, r.insulin, r.hba1c, r.triglycerides, r.cholesterol_tot, r.hdl, r.ldl,
                     r.vldl, r.uric_acid, r.got, r.gpt, r.fa, r.bili_tot, r.bili_dir, r.bili_ind, r.urea, r.creatinine,
-                    r.tsh, r.t4, r.t3, r.anti_tpo, r.vit_d, r.vit_b12, r.calcium, r.magnesium, r.phosphorus, r.chlorine,
+                    r.tsh, r.t4, r.t3, r.anti_tpo, r.vit_d, r.vit_b12, r.calcium, r.magnesium, r.phosphorus, r.chlorine, r.platelets,
                     r.ecografia_abdominal, r.ecografia_tiroidea, r.otros_estudios, r.indicaciones_tratamiento, r.medications,
-                    r.proximo_control, r.homair, r.ica_value, r.conducta_medica
+                    r.proximo_control, r.homair, r.fib4, r.ica_value, r.conducta_medica
                 ])
         else:
-            writer.writerow([p.id, p.full_name, p.ci, p.birth_date, p.age, p.gender, p.phone, p.sanatorio, p.procedencia, p.profession, p.pathology_type, p.seguro_medico, p.fecha_inicio_tratamiento, p.evolution_years, p.antecedentes_familiares, p.antecedentes_personales, p.comorbidities, p.tratamiento_base, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''])
+            writer.writerow([p.id, p.full_name, p.ci, p.birth_date, p.age, p.gender, p.phone, p.sanatorio, p.procedencia, p.profession, p.pathology_type, p.seguro_medico, p.fecha_inicio_tratamiento, p.evolution_years, p.antecedentes_familiares, p.antecedentes_personales, p.comorbidities, p.tratamiento_base, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''])
     output.seek(0)
     return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment;filename=matriz_metabolica_pacientes.csv"})
 
@@ -706,7 +728,6 @@ def generate_pdf(patient_id):
         story.append(t)
         story.append(Spacer(1, 10))
         
-        # --- TABLA DE RESUMEN UNIFICADA Y COMPACTA (1 HOJA) ---
         story.append(Paragraph("RESUMEN EVOLUTIVO Y COMPARATIVO", section_style))
         
         r_init = valid_records[0]
