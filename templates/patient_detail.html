@@ -249,6 +249,7 @@
                                 <th>Insulina</th>
                                 <th>HbA1c</th>
                                 <th>HOMA-IR</th>
+                                <th class="text-info">FIB-4</th>
                                 <th>Triglicéridos</th>
                                 <th>Col. Tot</th>
                                 <th>HDL</th>
@@ -265,6 +266,7 @@
                                 <td>{{ r.insulin or '-' }}</td>
                                 <td>{{ r.hba1c or '-' }}</td>
                                 <td>{{ r.homair or '-' }}</td>
+                                <td class="text-info fw-bold">{{ r.fib4 or '-' }}</td>
                                 <td>{{ r.triglycerides or '-' }}</td>
                                 <td>{{ r.cholesterol_tot or '-' }}</td>
                                 <td>{{ r.hdl or '-' }}</td>
@@ -332,6 +334,7 @@ function copiarParaHIS() {
         glucose: "{{ valid_records[-1].glucose or '' }}",
         insulin: "{{ valid_records[-1].insulin or '' }}",
         homair: "{{ valid_records[-1].homair or '' }}",
+        fib4: "{{ valid_records[-1].fib4 or '' }}",
         hba1c: "{{ valid_records[-1].hba1c or '' }}",
         triglycerides: "{{ valid_records[-1].triglycerides or '' }}",
         cholesterol_tot: "{{ valid_records[-1].cholesterol_tot or '' }}",
@@ -369,7 +372,7 @@ EDAD: {{ patient.age }} años
             cinturaStr += ` (Dif: ${signoC} cm)`;
         }
 
-        let tieneLabs = r_curr.glucose || r_curr.insulin || r_curr.homair || r_curr.hba1c || r_curr.triglycerides || r_curr.cholesterol_tot || r_curr.hdl || r_curr.ldl || r_curr.tsh;
+        let tieneLabs = r_curr.glucose || r_curr.insulin || r_curr.homair || r_curr.fib4 || r_curr.hba1c || r_curr.triglycerides || r_curr.cholesterol_tot || r_curr.hdl || r_curr.ldl || r_curr.tsh;
 
         textoHIS += `\nCONTROL ACTUAL:
 - ${pesoStr}
@@ -380,8 +383,8 @@ EDAD: {{ patient.age }} años
 
         if (tieneLabs) {
             textoHIS += `\n\nLABORATORIOS / BIOQUÍMICA:`;
-            if (r_curr.glucose || r_curr.insulin || r_curr.homair) {
-                textoHIS += `\n- Glicemia: ${r_curr.glucose || '-'} mg/dl | Insulina: ${r_curr.insulin || '-'} | HOMA-IR: ${r_curr.homair || '-'}`;
+            if (r_curr.glucose || r_curr.insulin || r_curr.homair || r_curr.fib4) {
+                textoHIS += `\n- Glicemia: ${r_curr.glucose || '-'} mg/dl | Insulina: ${r_curr.insulin || '-'} | HOMA-IR: ${r_curr.homair || '-'} | FIB-4: ${r_curr.fib4 || '-'}`;
             }
             if (r_curr.hba1c || r_curr.triglycerides || r_curr.cholesterol_tot) {
                 textoHIS += `\n- HbA1c: ${r_curr.hba1c || '-'}% | Triglicéridos: ${r_curr.triglycerides || '-'} | Col. Tot: ${r_curr.cholesterol_tot || '-'}`;
