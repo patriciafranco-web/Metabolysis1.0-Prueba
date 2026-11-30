@@ -322,7 +322,7 @@ def index():
     if sanatorio_filter: query = query.filter_by(sanatorio=sanatorio_filter)
     if search_query:
         query = query.filter((Patient.full_name.ilike(f'%{search_query}%')) | (Patient.ci.ilike(f'%{search_query}%')))
-    patients = query.all()
+    patients = query.order_by(Patient.full_name.asc()).all()
     sanatorios = [s[0] for s in db.session.query(Patient.sanatorio).distinct().all() if s[0]]
     return render_template('index.html', patients=patients, sanatorios=sanatorios, current_sanatorio=sanatorio_filter, search_query=search_query)
 
@@ -691,7 +691,6 @@ def generate_pdf(patient_id):
     section_style = ParagraphStyle('SectionHeading', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=10, alignment=1, spaceAfter=8, spaceBefore=10, textColor=colors.HexColor('#003366'))
     body_style = ParagraphStyle('DocBody', parent=styles['Normal'], fontName='Helvetica', fontSize=9, leading=13, textColor=colors.HexColor('#003366'))
     contact_style = ParagraphStyle('ContactInfo', parent=styles['Normal'], fontName='Helvetica', fontSize=8, alignment=1, textColor=colors.HexColor('#003366'), spaceAfter=15)
-    cell_style = ParagraphStyle('CellStyle', fontName='Helvetica', fontSize=8, alignment=1, textColor=colors.HexColor('#003366'))
     
     logo_path = os.path.join(app.config['UPLOAD_FOLDER'].replace('/var/data/uploads', 'static'), 'logo.png')
     if not os.path.exists(logo_path): logo_path = os.path.join('static', 'logo.png')
@@ -766,7 +765,7 @@ def generate_pdf(patient_id):
                 str_val = f"+{val}" if val > 0 else f"{val}"
                 return f"{str_val} {unit}"
 
-            summary_data.append([name, f_init, f_prev, f_curr, format_col_diff(diff_prev, name=="Músculo (kg)"), format_col_diff(diff_total, name=="Músculo (kg)"),])
+            summary_data.append([name, f_init, f_prev, f_curr, format_col_diff(diff_prev, name=="Músculo (kg)"), format_col_diff(diff_total, name=="Músculo (kg)")])
             
         t_summary = Table(summary_data, colWidths=[90, 75, 75, 75, 85, 85])
         t_summary.setStyle(TableStyle([
@@ -783,6 +782,66 @@ def generate_pdf(patient_id):
             ('TOPPADDING', (0,0), (-1,-1), 3),
         ]))
         story.append(t_summary)
+        story.append(Spacer(1, 6))
+
+        # Destacado de Total Kilos Bajados y Diferencia Total de Grasa
+        w_init_val = safe_val(r_init, "weight")
+        w_curr_val = safe_val(r_curr, "weight")
+        diff_peso_total = round(w_curr_val - w_init_val, 1) if w_init_val else 0.0
+        txt_peso_bajado = f"{abs(diff_peso_total):.1f} kg bajados" if diff_peso_total < 0 else (f"+{diff_peso_total:.1f} kg" if diff_peso_total > 0 else "0.0 kg")
+
+        f_init_val = safe_val(r_init, "body_fat_kg")
+        f_curr_val = safe_val(r_curr, "body_fat_kg")
+        diff_grasa_total = round(f_curr_val - f_init_val, 1) if (f_init_val and f_curr_val) else 0.0
+        txt_dif_grasa = f"{diff_grasa_total:.1f} kg" if diff_grasa_total < 0 else (f"+{diff_grasa_total:.1f} kg" if diff_grasa_total > 0 else "0.0 kg")
+
+        t_balance = Table(
+            [[f"TOTAL KILOS BAJADOS: {txt_peso_bajado}", f"DIFERENCIA TOTAL DE GRASA: {txt_dif_grasa}"]],
+            colWidths=[242, 243]
+        )
+        t_balance.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,-1), colors.HexColor('#eef6f6')),
+            ('TEXTCOLOR', (0,0), (-1,-1), colors.HexColor('#003366')),
+            ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+            ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+            ('FONTNAME', (0,0), (-1,-1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0,0), (-1,-1), 8),
+            ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#b8d4d4')),
+            ('TOPPADDING', (0,0), (-1,-1), 4),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 4),
+        ]))
+        story.append(t_balance)
+        story.append(Spacer(1, 8))
+
+        # Espacio chico de Calculadoras Clínicas Automáticas
+        story.append(Paragraph("CALCULADORAS CLÍNICAS AUTOMÁTICAS", section_style))
+        ica_txt = f"{last_r.ica_value} ({last_r.ica_status[0]})" if last_r.ica_value else f"N/D ({last_r.ica_status[0]})"
+        if last_r.fib4:
+            fib_cat = "Riesgo Bajo" if last_r.fib4 < 1.3 else ("Riesgo Intermedio" if last_r.fib4 <= 2.67 else "Riesgo Alto")
+            fib_txt = f"{last_r.fib4} ({fib_cat})"
+        else:
+            fib_txt = "N/D (Faltan datos)"
+        cardio_txt = last_r.cardio_risk_estimate[0]
+
+        calc_data = [
+            ['ÍNDICE CINTURA-ALTURA (ICA)', 'ÍNDICE FIB-4 (FIBROSIS)', 'RIESGO CARDIOVASCULAR'],
+            [ica_txt, fib_txt, cardio_txt]
+        ]
+        t_calc = Table(calc_data, colWidths=[161, 162, 162])
+        t_calc.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#e8f4f4')),
+            ('TEXTCOLOR', (0,0), (-1,-1), colors.HexColor('#003366')),
+            ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+            ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+            ('FONTNAME', (0,0), (-1,0), 'Helvetica-Bold'),
+            ('FONTNAME', (0,1), (-1,1), 'Helvetica'),
+            ('FONTSIZE', (0,0), (-1,0), 7),
+            ('FONTSIZE', (0,1), (-1,1), 7.5),
+            ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#cccccc')),
+            ('TOPPADDING', (0,0), (-1,-1), 3),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 3),
+        ]))
+        story.append(t_calc)
         story.append(Spacer(1, 10))
         
         story.append(Paragraph("<b>INDICACIONES Y PLAN TERAPÉUTICO</b>", section_style))
