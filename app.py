@@ -356,7 +356,7 @@ def new_patient():
             alergia_farmacos=format_text(request.form.get('alergia_farmacos')),
             cant_hijos=request.form.get('cant_hijos'),
             menarca=format_text(request.form.get('menarca')),
-            menstruacion_regular=format_text(request.form.get('menstruacion_regular')),
+            menstruacion_regular=request.form.get('menstruacion_regular'),
             anticonceptivos=format_text(request.form.get('anticonceptivos')),
             checklist_glp1_notas=format_text(request.form.get('checklist_glp1_notas')),
             calidad_sueno=format_text(request.form.get('calidad_sueno')),
@@ -401,7 +401,7 @@ def edit_patient(id):
         patient.alergia_farmacos = format_text(request.form.get('alergia_farmacos'))
         patient.cant_hijos = request.form.get('cant_hijos')
         patient.menarca = format_text(request.form.get('menarca'))
-        patient.menstruacion_regular = format_text(request.form.get('menstruacion_regular'))
+        patient.menstruacion_regular = request.form.get('menstruacion_regular')
         patient.anticonceptivos = format_text(request.form.get('anticonceptivos'))
         patient.checklist_glp1_notas = format_text(request.form.get('checklist_glp1_notas'))
         patient.calidad_sueno = format_text(request.form.get('calidad_sueno'))
@@ -811,38 +811,32 @@ def generate_pdf(patient_id):
             ('BOTTOMPADDING', (0,0), (-1,-1), 4),
         ]))
         story.append(t_balance)
-        story.append(Spacer(1, 8))
+        story.append(Spacer(1, 5))
 
-        # Espacio chico de Calculadoras Clínicas Automáticas
-        story.append(Paragraph("CALCULADORAS CLÍNICAS AUTOMÁTICAS", section_style))
-        ica_txt = f"{last_r.ica_value} ({last_r.ica_status[0]})" if last_r.ica_value else f"N/D ({last_r.ica_status[0]})"
+        # Franja ultra compacta de Calculadoras Clínicas Automáticas
+        ica_txt = f"<b>ICA:</b> {last_r.ica_value} ({last_r.ica_status[0]})" if last_r.ica_value else f"<b>ICA:</b> N/D ({last_r.ica_status[0]})"
         if last_r.fib4:
             fib_cat = "Riesgo Bajo" if last_r.fib4 < 1.3 else ("Riesgo Intermedio" if last_r.fib4 <= 2.67 else "Riesgo Alto")
-            fib_txt = f"{last_r.fib4} ({fib_cat})"
+            fib_txt = f"<b>FIB-4:</b> {last_r.fib4} ({fib_cat})"
         else:
-            fib_txt = "N/D (Faltan datos)"
-        cardio_txt = last_r.cardio_risk_estimate[0]
+            fib_txt = "<b>FIB-4:</b> N/D (Faltan datos)"
+        cardio_txt = f"<b>Riesgo CV:</b> {last_r.cardio_risk_estimate[0].replace('Riesgo Cardiovascular ', '')}"
 
-        calc_data = [
-            ['ÍNDICE CINTURA-ALTURA (ICA)', 'ÍNDICE FIB-4 (FIBROSIS)', 'RIESGO CARDIOVASCULAR'],
-            [ica_txt, fib_txt, cardio_txt]
-        ]
-        t_calc = Table(calc_data, colWidths=[161, 162, 162])
+        calc_mini_style = ParagraphStyle('CalcMini', fontName='Helvetica', fontSize=6.5, alignment=1, textColor=colors.HexColor('#003366'), leading=8)
+        t_calc = Table(
+            [[Paragraph(ica_txt, calc_mini_style), Paragraph(fib_txt, calc_mini_style), Paragraph(cardio_txt, calc_mini_style)]],
+            colWidths=[161, 162, 162]
+        )
         t_calc.setStyle(TableStyle([
-            ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#e8f4f4')),
-            ('TEXTCOLOR', (0,0), (-1,-1), colors.HexColor('#003366')),
+            ('BACKGROUND', (0,0), (-1,-1), colors.HexColor('#f4f9f9')),
             ('ALIGN', (0,0), (-1,-1), 'CENTER'),
             ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
-            ('FONTNAME', (0,0), (-1,0), 'Helvetica-Bold'),
-            ('FONTNAME', (0,1), (-1,1), 'Helvetica'),
-            ('FONTSIZE', (0,0), (-1,0), 7),
-            ('FONTSIZE', (0,1), (-1,1), 7.5),
-            ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#cccccc')),
-            ('TOPPADDING', (0,0), (-1,-1), 3),
-            ('BOTTOMPADDING', (0,0), (-1,-1), 3),
+            ('GRID', (0,0), (-1,-1), 0.4, colors.HexColor('#d0e0e0')),
+            ('TOPPADDING', (0,0), (-1,-1), 2),
+            ('BOTTOMPADDING', (0,0), (-1,-1), 2),
         ]))
         story.append(t_calc)
-        story.append(Spacer(1, 10))
+        story.append(Spacer(1, 8))
         
         story.append(Paragraph("<b>INDICACIONES Y PLAN TERAPÉUTICO</b>", section_style))
         story.append(Spacer(1, 5))
