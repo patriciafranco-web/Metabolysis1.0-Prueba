@@ -167,6 +167,7 @@
                                 <th>Dif. Cintura</th>
                                 <th>Grasa (%)</th>
                                 <th>Grasa (kg)</th>
+                                <th>Dif. Grasa</th>
                                 <th>Visceral</th>
                                 <th>Músculo (kg)</th>
                                 <th>Dif. Músculo</th>
@@ -174,16 +175,18 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% set ns = namespace(first_w=0, first_wst=0, first_m=0) %}
+                            {% set ns = namespace(first_w=0, first_wst=0, first_f=0, first_m=0) %}
                             {% for r in valid_records %}
                                 {% if ns.first_w == 0 and r.weight %}{% set ns.first_w = r.weight %}{% endif %}
                                 {% if ns.first_wst == 0 and r.waist %}{% set ns.first_wst = r.waist %}{% endif %}
+                                {% if ns.first_f == 0 and r.body_fat_kg %}{% set ns.first_f = r.body_fat_kg %}{% endif %}
                                 {% if ns.first_m == 0 and r.muscle_mass_kg %}{% set ns.first_m = r.muscle_mass_kg %}{% endif %}
                             {% endfor %}
 
                             {% for r in valid_records %}
                                 {% set w_diff = (r.weight - ns.first_w) | round(2) if r.weight and ns.first_w else 0 %}
                                 {% set wst_diff = (r.waist - ns.first_wst) | round(1) if r.waist and ns.first_wst else 0 %}
+                                {% set f_diff = (r.body_fat_kg - ns.first_f) | round(2) if r.body_fat_kg and ns.first_f else 0 %}
                                 {% set m_diff = (r.muscle_mass_kg - ns.first_m) | round(2) if r.muscle_mass_kg and ns.first_m else 0 %}
                             <tr>
                                 <td>{{ r.date }}</td>
@@ -220,6 +223,21 @@
                                 </td>
                                 <td>{{ r.body_fat_pct or '-' }}</td>
                                 <td>{{ r.body_fat_kg or '-' }}</td>
+                                <td>
+                                    {% if loop.index > 1 and r.body_fat_kg and ns.first_f %}
+                                        {% if f_diff < 0 %}
+                                            <span class="badge bg-success">{{ f_diff }} kg</span>
+                                        {% elif f_diff > 0 %}
+                                            <span class="badge bg-danger">+{{ f_diff }} kg</span>
+                                        {% else %}
+                                            <span class="badge bg-secondary">0 kg</span>
+                                        {% endif %}
+                                    {% elif loop.index == 1 %}
+                                        <span class="text-muted">Inicio</span>
+                                    {% else %}
+                                        -
+                                    {% endif %}
+                                </td>
                                 <td>{{ r.visceral_fat or '-' }}</td>
                                 <td>{{ r.muscle_mass_kg or '-' }}</td>
                                 <td>
@@ -336,12 +354,13 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
-<!-- SCRIPT PARA COPIADO DIRECTO EN 1 CLIC (INCLUYENDO TODA LA ANTROPOMETRÍA) -->
+<!-- SCRIPT PARA COPIADO DIRECTO EN 1 CLIC (SIN ENCABEZADO DE FILIACIÓN + KILOS BAJADOS + CALCULADORAS) -->
 <script>
 function copiarParaHIS() {
     const r_curr = {% if valid_records %}{
         date: "{{ valid_records[-1].date }}",
         weight: "{{ valid_records[-1].weight or '' }}",
+        weight_lost: "{{ valid_records[-1].weight_lost if valid_records[-1].weight_lost is not none else '' }}",
         bmi: "{{ valid_records[-1].bmi or '' }}",
         waist: "{{ valid_records[-1].waist or '' }}",
         pa: "{{ valid_records[-1].pa or '' }}",
@@ -354,27 +373,30 @@ function copiarParaHIS() {
         insulin: "{{ valid_records[-1].insulin or '' }}",
         homair: "{{ valid_records[-1].homair or '' }}",
         fib4: "{{ valid_records[-1].fib4 or '' }}",
+        ica_value: "{{ valid_records[-1].ica_value or '' }}",
+        ica_status: {{ valid_records[-1].ica_status[0] | tojson }},
+        cardio_status: {{ valid_records[-1].cardio_risk_estimate[0] | tojson }},
         hba1c: "{{ valid_records[-1].hba1c or '' }}",
         triglycerides: "{{ valid_records[-1].triglycerides or '' }}",
         cholesterol_tot: "{{ valid_records[-1].cholesterol_tot or '' }}",
         hdl: "{{ valid_records[-1].hdl or '' }}",
         ldl: "{{ valid_records[-1].ldl or '' }}",
         tsh: "{{ valid_records[-1].tsh or '' }}",
-        notas: {{ (valid_records[-1].notas or valid_records[-1].observaciones or '') | tojson }},
+        notas: {{ (valid_records[-1].notes or '') | tojson }},
         indicaciones: {{ (valid_records[-1].indicaciones_tratamiento or 'Ninguno') | tojson }}
     }{% else %}null{% endif %};
 
     const r_prev = {% if valid_records and valid_records | length > 1 %}{
         date: "{{ valid_records[-2].date }}",
         weight: "{{ valid_records[-2].weight or '' }}",
-        waist: "{{ valid_records[-2].weight or '' }}"
+        waist: "{{ valid_records[-2].waist or '' }}"
     }{% else %}null{% endif %};
 
-    let textoHIS = `FECHA DE CONSULTA: ${r_curr ? r_curr.date : 'Actualización'}
-PACIENTE: {{ patient.full_name }}
-CI: {{ patient.ci }}
-EDAD: {{ patient.age }} años
------------------------------------`;
+    const r_init = {% if valid_records %}{
+        weight: "{{ valid_records[0].weight or '' }}"
+    }{% else %}null{% endif %};
+
+    let textoHIS = "";
 
     if (r_curr) {
         let pesoStr = `Peso: ${r_curr.weight || '-'} kg`;
@@ -382,6 +404,18 @@ EDAD: {{ patient.age }} años
             let diffW = (parseFloat(r_curr.weight) - parseFloat(r_prev.weight)).toFixed(2);
             let signoW = diffW > 0 ? `+${diffW}` : diffW;
             pesoStr += ` (Ant: ${r_prev.weight} kg del ${r_prev.date} | Dif: ${signoW} kg)`;
+        }
+
+        let totalBajadoStr = "0.0 kg";
+        if (r_init && r_init.weight && r_curr.weight) {
+            let diffTotal = (parseFloat(r_curr.weight) - parseFloat(r_init.weight)).toFixed(2);
+            if (parseFloat(diffTotal) < 0) {
+                totalBajadoStr = `${Math.abs(parseFloat(diffTotal)).toFixed(2)} kg bajados`;
+            } else if (parseFloat(diffTotal) > 0) {
+                totalBajadoStr = `+${diffTotal} kg (aumento respecto al inicio)`;
+            } else {
+                totalBajadoStr = `0.00 kg (sin cambio respecto al inicio)`;
+            }
         }
 
         let cinturaStr = `Cintura: ${r_curr.waist || '-'} cm`;
@@ -393,12 +427,27 @@ EDAD: {{ patient.age }} años
 
         let tieneLabs = r_curr.glucose || r_curr.insulin || r_curr.homair || r_curr.fib4 || r_curr.hba1c || r_curr.triglycerides || r_curr.cholesterol_tot || r_curr.hdl || r_curr.ldl || r_curr.tsh;
 
-        textoHIS += `\nCONTROL ACTUAL:
+        let fib4Texto = "N/D (Faltan datos)";
+        if (r_curr.fib4) {
+            let valFib = parseFloat(r_curr.fib4);
+            let catFib = valFib < 1.3 ? "Riesgo Bajo" : (valFib <= 2.67 ? "Riesgo Intermedio" : "Riesgo Alto");
+            fib4Texto = `${r_curr.fib4} (${catFib})`;
+        }
+
+        let icaTexto = r_curr.ica_value ? `${r_curr.ica_value} (${r_curr.ica_status})` : `N/D (${r_curr.ica_status})`;
+
+        textoHIS += `CONTROL ACTUAL:
 - ${pesoStr}
+- Total Kilos Bajados (desde inicio): ${totalBajadoStr}
 - IMC: ${r_curr.bmi || '-'} | ${cinturaStr}
 - Presión / FC: ${r_curr.pa || '-'} / ${r_curr.fc || '-'}
 - % Grasa: ${r_curr.body_fat_pct || '-'}% | Masa Grasa: ${r_curr.body_fat_kg || '-'} kg
-- Grasa Visceral: ${r_curr.visceral_fat || '-'} | Masa Muscular: ${r_curr.muscle_mass_kg || '-'} kg`;
+- Grasa Visceral: ${r_curr.visceral_fat || '-'} | Masa Muscular: ${r_curr.muscle_mass_kg || '-'} kg
+
+CALCULADORAS CLÍNICAS:
+- ICA: ${icaTexto}
+- FIB-4: ${fib4Texto}
+- Riesgo Cardiovascular: ${r_curr.cardio_status}`;
 
         if (tieneLabs) {
             textoHIS += `\n\nLABORATORIOS / BIOQUÍMICA:`;
@@ -424,7 +473,6 @@ EDAD: {{ patient.age }} años
 
     const textoFinal = textoHIS.trim();
 
-    // Método de textarea temporal para copiado directo a un clic
     const textarea = document.createElement("textarea");
     textarea.value = textoFinal;
     document.body.appendChild(textarea);
@@ -435,7 +483,7 @@ EDAD: {{ patient.age }} años
         const successful = document.execCommand('copy');
         document.body.removeChild(textarea);
         if (successful) {
-            alert("✅ ¡Copiado para el HIS con éxito (todos los valores del control)!");
+            alert("✅ ¡Copiado para el HIS con éxito!");
         } else {
             alert("No se pudo copiar automáticamente.");
         }
