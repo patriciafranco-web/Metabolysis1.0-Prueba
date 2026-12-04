@@ -7,6 +7,7 @@ from functools import wraps
 import io
 import csv
 import os
+import math
 from datetime import date
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
@@ -42,14 +43,16 @@ def format_text(text):
 
 # --- FUNCIONES BLINDADAS PARA NÚMEROS ---
 def parse_float(value):
-    if not value: return 0.0
+    if value is None or str(value).strip() == "":
+        return 0.0
     try:
         return float(str(value).replace(',', '.').strip())
     except:
         return 0.0
 
 def parse_int(value):
-    if not value: return 0
+    if value is None or str(value).strip() == "":
+        return 0
     try:
         return int(float(str(value).replace(',', '.').strip()))
     except:
@@ -205,7 +208,7 @@ class MedicalRecord(db.Model):
         elif self.cholesterol_tot and self.cholesterol_tot > 200: score += 1
         if self.pa:
             try:
-                sys_bp = int(self.pa.split('/')[0])
+                sys_bp = int(str(self.pa).split('/')[0].strip())
                 if sys_bp >= 140: score += 2
                 elif sys_bp >= 130: score += 1
             except: pass
@@ -221,14 +224,25 @@ class MedicalRecord(db.Model):
 
     @property
     def fib4(self):
-        import math
         try:
-            if self.patient.age and self.got and self.gpt and self.platelets and self.platelets > 0 and self.gpt > 0:
-                resultado = (self.patient.age * self.got) / (self.platelets * math.sqrt(self.gpt))
-                return round(resultado, 2)
-        except:
-            pass
-        return None
+            edad = self.patient.age if (self.patient and self.patient.age is not None) else 0
+            got = float(self.got or 0)
+            gpt = float(self.gpt or 0)
+            plaq = float(self.platelets or 0)
+
+            if edad <= 0 or got <= 0 or gpt <= 0 or plaq <= 0:
+                return None
+
+            # Si las plaquetas vienen en células/uL (ej. 250000) se pasan a miles (250).
+            # Si ya vienen en miles (ej. 250), se mantienen tal cual.
+            plaq_en_miles = (plaq / 1000.0) if plaq >= 10000 else plaq
+            if plaq_en_miles <= 0:
+                return None
+
+            resultado = (edad * got) / (plaq_en_miles * math.sqrt(gpt))
+            return round(resultado, 2)
+        except Exception:
+            return None
 
 class PatientPhoto(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -429,7 +443,28 @@ def patient_detail(id):
     dates = [r.date for r in valid_records]
     hba1c_data = [r.hba1c for r in valid_records if r.hba1c]
     weight_data = [r.weight for r in valid_records if r.weight]
-    return render_template('patient_detail.html', patient=patient, valid_records=valid_records, dates=dates, hba1c_data=hba1c_data, weight_data=weight_data)
+
+    # Respaldo para FIB-4: busca el registro más reciente con GOT, GPT y plaquetas cargados,
+    # aunque no tenga peso registrado en ese control.
+    lab_records_with_fib4 = sorted(
+        [r for r in patient.records if r.fib4 is not None],
+        key=lambda x: (x.date or '', x.id or 0)
+    )
+    fib4_record = lab_records_with_fib4[-1] if lab_records_with_fib4 else (valid_records[-1] if valid_records else None)
+    fib4_value = fib4_record.fib4 if fib4_record else None
+    fib4_date = fib4_record.date if fib4_record else None
+
+    return render_template(
+        'patient_detail.html',
+        patient=patient,
+        valid_records=valid_records,
+        dates=dates,
+        hba1c_data=hba1c_data,
+        weight_data=weight_data,
+        fib4_record=fib4_record,
+        fib4_value=fib4_value,
+        fib4_date=fib4_date
+    )
 
 @app.route('/record/new/<int:patient_id>', methods=['GET', 'POST'])
 @login_required
@@ -784,7 +819,6 @@ def generate_pdf(patient_id):
         story.append(t_summary)
         story.append(Spacer(1, 6))
 
-        # Destacado de Total Kilos Bajados y Diferencia Total de Grasa
         w_init_val = safe_val(r_init, "weight")
         w_curr_val = safe_val(r_curr, "weight")
         diff_peso_total = round(w_curr_val - w_init_val, 1) if w_init_val else 0.0
@@ -813,7 +847,6 @@ def generate_pdf(patient_id):
         story.append(t_balance)
         story.append(Spacer(1, 5))
 
-        # Franja ultra compacta de Calculadoras Clínicas Automáticas
         ica_txt = f"<b>ICA:</b> {last_r.ica_value} ({last_r.ica_status[0]})" if last_r.ica_value else f"<b>ICA:</b> N/D ({last_r.ica_status[0]})"
         if last_r.fib4:
             fib_cat = "Riesgo Bajo" if last_r.fib4 < 1.3 else ("Riesgo Intermedio" if last_r.fib4 <= 2.67 else "Riesgo Alto")
