@@ -147,29 +147,31 @@
         </div>
     </div>
 
-    <!-- CALCULADORAS CLÍNICAS AUTOMÁTICAS (AHORA CON FIB-4 INCLUIDO) -->
-    {% if valid_records %}
-    {% set last_r = valid_records[-1] %}
+    <!-- CALCULADORAS CLÍNICAS AUTOMÁTICAS (AHORA CON FIB-4 INCLUIDO + RESPALDO SIN PESO) -->
+    {% set fib4_calc = fib4_value if fib4_value is defined and fib4_value is not none else (valid_records[-1].fib4 if valid_records else None) %}
+    {% set fib4_ref_date = fib4_date if fib4_date is defined and fib4_date else (valid_records[-1].date if valid_records else None) %}
+    {% if valid_records or fib4_calc is not none %}
+    {% set last_r = valid_records[-1] if valid_records else fib4_record %}
     <div class="card p-3 mb-4 border-secondary bg-black">
-        <h6 class="text-warning mb-3">🧮 Calculadoras Clínicas Automáticas (Último Control: {{ last_r.date }})</h6>
+        <h6 class="text-warning mb-3">🧮 Calculadoras Clínicas Automáticas (Último Control: {{ last_r.date if last_r else 'N/D' }})</h6>
         <div class="row g-3">
             <div class="col-md-4">
                 <div class="p-3 rounded border border-secondary bg-dark h-100">
                     <span class="text-info small fw-bold">ÍNDICE CINTURA-ALTURA (ICA)</span>
-                    <h4 class="fw-bold mb-1 text-white">{{ last_r.ica_value or 'N/D' }}</h4>
-                    {% set ica_info = last_r.ica_status %}
+                    <h4 class="fw-bold mb-1 text-white">{{ last_r.ica_value if last_r and last_r.ica_value else 'N/D' }}</h4>
+                    {% set ica_info = last_r.ica_status if last_r else ('Sin datos', 'secondary') %}
                     <span class="badge bg-{{ ica_info[1] }} px-3 py-2 fs-6">{{ ica_info[0] }}</span>
                 </div>
             </div>
             
             <div class="col-md-4">
                 <div class="p-3 rounded border border-secondary bg-dark h-100">
-                    <span class="text-info small fw-bold">ÍNDICE FIB-4 (FIBROSIS)</span>
-                    <h4 class="fw-bold mb-1 text-white">{{ last_r.fib4 or 'N/D' }}</h4>
-                    {% if last_r.fib4 %}
-                        {% if last_r.fib4 < 1.3 %}
+                    <span class="text-info small fw-bold">ÍNDICE FIB-4 (FIBROSIS){% if fib4_ref_date and last_r and fib4_ref_date != last_r.date %} · Lab {{ fib4_ref_date }}{% endif %}</span>
+                    <h4 class="fw-bold mb-1 text-white">{{ fib4_calc if fib4_calc is not none else 'N/D' }}</h4>
+                    {% if fib4_calc is not none %}
+                        {% if fib4_calc < 1.3 %}
                             <span class="badge bg-success px-3 py-2 fs-6">Riesgo Bajo</span>
-                        {% elif last_r.fib4 <= 2.67 %}
+                        {% elif fib4_calc <= 2.67 %}
                             <span class="badge bg-warning px-3 py-2 fs-6">Riesgo Intermedio</span>
                         {% else %}
                             <span class="badge bg-danger px-3 py-2 fs-6">Riesgo Alto</span>
@@ -184,7 +186,7 @@
                 <div class="p-3 rounded border border-secondary bg-dark h-100">
                     <span class="text-info small fw-bold">RIESGO CARDIOVASCULAR</span>
                     <h4 class="fw-bold mb-1 text-white">Evaluación Auto.</h4>
-                    {% set cardio_info = last_r.cardio_risk_estimate %}
+                    {% set cardio_info = last_r.cardio_risk_estimate if last_r else ('Riesgo Cardiovascular Bajo / Estable', 'success') %}
                     <span class="badge bg-{{ cardio_info[1] }} px-3 py-2 fs-6">{{ cardio_info[0] }}</span>
                 </div>
             </div>
@@ -431,7 +433,7 @@ function copiarParaHIS() {
         glucose: "{{ valid_records[-1].glucose or '' }}",
         insulin: "{{ valid_records[-1].insulin or '' }}",
         homair: "{{ valid_records[-1].homair or '' }}",
-        fib4: "{{ valid_records[-1].fib4 or '' }}",
+        fib4: "{{ fib4_calc if fib4_calc is not none else (valid_records[-1].fib4 or '') }}",
         ica_value: "{{ valid_records[-1].ica_value or '' }}",
         ica_status: {{ valid_records[-1].ica_status[0] | tojson }},
         cardio_status: {{ valid_records[-1].cardio_risk_estimate[0] | tojson }},
